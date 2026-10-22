@@ -24,6 +24,7 @@ class ApiDeviceAuth implements FilterInterface
             str_contains($path, 'device/register') ||
             str_contains($path, 'device/check') ||
             str_contains($path, 'auth/register') ||
+            str_contains($path, 'auth/pair') ||
             str_contains($path, 'device/log_metrics')
         ) {
             return;
