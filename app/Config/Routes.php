@@ -54,6 +54,7 @@ $routes->group('api/v1', function ($routes) {
     // Device Management & Pairing (device_auth filter handles exemptions internally)
     $routes->group('', ['filter' => 'device_auth'], function ($routes) {
         $routes->get('ping', 'Api\v1\DeviceApi::ping');
+        $routes->get('version', 'Api\v1\DeviceApi::version');
         $routes->get('device/ping', 'Api\v1\DeviceApi::ping');
         $routes->post('device/register', 'Api\v1\DeviceApi::register');
         $routes->post('device/metrics', 'Api\v1\DeviceApi::metrics');

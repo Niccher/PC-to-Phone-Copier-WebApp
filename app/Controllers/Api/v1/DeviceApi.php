@@ -99,12 +99,19 @@ class DeviceApi extends ApiController
 
     public function ping()
     {
+        helper('version');
         return $this->respondSuccess([
             'status'      => 'online',
             'app'         => 'P2P Copier WebApp',
-            'version'     => '1.0.0',
+            'version'     => p2p_version(),
             'api_version' => 'v1',
             'timestamp'   => date('Y-m-d H:i:s'),
         ], 'P2P Copier Server Ping OK');
+    }
+
+    public function version()
+    {
+        helper('version');
+        return $this->respondSuccess(p2p_version_data(), 'P2P Copier Version Info');
     }
 }

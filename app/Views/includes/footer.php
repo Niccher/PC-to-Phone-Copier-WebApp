@@ -5,11 +5,12 @@
                 <div class="container-fluid">
                     <div class="row">
                         <div class="col-md-6">
-                            <script>document.write(new Date().getFullYear())</script> © Niccher Inc
+                            <?php helper('version'); ?>
+                            <script>document.write(new Date().getFullYear())</script> © Niccher Inc · <span class="badge bg-secondary">v<?= p2p_version() ?></span>
                         </div>
                         <div class="col-md-6">
                             <div class="text-md-end footer-links d-none d-md-block">
-                                <a href="javascript: void(0);">About</a>
+                                <a href="javascript: void(0);">About (v<?= p2p_version() ?>)</a>
                             </div>
                         </div>
                     </div>

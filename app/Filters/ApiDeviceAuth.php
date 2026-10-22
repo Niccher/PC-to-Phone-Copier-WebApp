@@ -18,14 +18,16 @@ class ApiDeviceAuth implements FilterInterface
         $deviceOs     = trim($request->getHeaderLine('X-Device-OS'));
         $fingerprint  = trim($request->getHeaderLine('X-Device-Fingerprint'));
 
-        // Exempt public endpoints (device registration, status check, pairing, metrics)
+        // Exempt public endpoints (device registration, status check, pairing, metrics, ping, version)
         $path = $request->getUri()->getPath();
         if (
             str_contains($path, 'device/register') ||
             str_contains($path, 'device/check') ||
             str_contains($path, 'auth/register') ||
             str_contains($path, 'auth/pair') ||
-            str_contains($path, 'device/log_metrics')
+            str_contains($path, 'device/log_metrics') ||
+            str_contains($path, 'version') ||
+            str_contains($path, 'ping')
         ) {
             return;
         }
