@@ -10,7 +10,7 @@ The repository uses GitHub Actions located in `.github/workflows/`:
 
 | Workflow File | Trigger Events | Purpose | Execution Environment |
 |---|---|---|---|
-| [`.github/workflows/docs-verify.yml`](../../.github/workflows/docs-verify.yml) | Push & PR (`main`, `master`) touching `README.md`, `docs/**` | Documentation quality linter (line counts, link integrity, Mermaid syntax, secret detection) | `ubuntu-latest` (Python 3.12) |
+| `.github/workflows/docs-verify.yml` | Push & PR (`main`, `master`) touching `README.md`, `docs/**` | Documentation quality linter (line counts, link integrity, Mermaid syntax, secret detection) | `ubuntu-latest` (Python 3.12) |
 
 ---
 

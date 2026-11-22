@@ -152,24 +152,28 @@ fi
 
 if [ -f ".env" ]; then
     # App Settings
-    sed -i "s|^CI_ENVIRONMENT =.*|CI_ENVIRONMENT = development|" .env || true
+    ENV_MODE="${DEPLOY_ENV:-production}"
+    sed -i "s|^CI_ENVIRONMENT =.*|CI_ENVIRONMENT = ${ENV_MODE}|" .env || true
     sed -i "s|^app.baseURL =.*|app.baseURL = 'http://${DETECTED_IP}/'|" .env || true
 
     # Database Docker host alignment (shared-mysql inside compose network)
+    DB_PASS="${DB_PASSWORD:-root_password}"
     sed -i "s|^database.default.hostname =.*|database.default.hostname = mysql|" .env || true
     sed -i "s|^database.default.database =.*|database.default.database = db_p2p_copier|" .env || true
     sed -i "s|^database.default.username =.*|database.default.username = root|" .env || true
-    sed -i "s|^database.default.password =.*|database.default.password = root_password|" .env || true
+    sed -i "s|^database.default.password =.*|database.default.password = ${DB_PASS}|" .env || true
 
     # S3 / MinIO Configuration
+    MINIO_KEY="${MINIO_ROOT_USER:-minio_admin}"
+    MINIO_SEC="${MINIO_ROOT_PASSWORD:-minio_secure_password}"
     sed -i "s|^s3.endpoint =.*|s3.endpoint = \"http://minio:9000\"|" .env || true
     sed -i "s|^s3.public_endpoint =.*|s3.public_endpoint = \"http://${DETECTED_IP}:9000\"|" .env || true
-    sed -i "s|^s3.access_key =.*|s3.access_key = \"minio_admin\"|" .env || true
-    sed -i "s|^s3.secret_key =.*|s3.secret_key = \"minio_secure_password\"|" .env || true
+    sed -i "s|^s3.access_key =.*|s3.access_key = \"${MINIO_KEY}\"|" .env || true
+    sed -i "s|^s3.secret_key =.*|s3.secret_key = \"${MINIO_SEC}\"|" .env || true
     sed -i "s|^s3.bucket =.*|s3.bucket = \"p2p-copier-files\"|" .env || true
     sed -i "s|^s3.use_path_style_endpoint =.*|s3.use_path_style_endpoint = true|" .env || true
 
-    log "Configured .env: app.baseURL='http://${DETECTED_IP}/' & s3.public_endpoint='http://${DETECTED_IP}:9000'"
+    log "Configured .env: CI_ENVIRONMENT=${ENV_MODE}, app.baseURL='http://${DETECTED_IP}/' & s3.public_endpoint='http://${DETECTED_IP}:9000'"
 fi
 
 # ── 5. Stop Old Containers & Clear Conflicts ──────────────────

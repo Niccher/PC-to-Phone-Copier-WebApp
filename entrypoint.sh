@@ -4,8 +4,9 @@ set -e
 # Wait for MySQL to be fully ready (beyond just ping)
 echo "Waiting for MySQL to accept connections..."
 max_retries=30
+DB_PASS="${database_default_password:-${DB_PASSWORD:-root_password}}"
 count=0
-while ! php -r "new PDO('mysql:host=mysql;port=3306', 'root', 'root_password');" 2>/dev/null; do
+while ! php -r "new PDO('mysql:host=mysql;port=3306', 'root', '$DB_PASS');" 2>/dev/null; do
     count=$((count + 1))
     if [ $count -ge $max_retries ]; then
         echo "ERROR: MySQL did not become ready in time. Starting Apache without migrations."

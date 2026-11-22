@@ -123,8 +123,9 @@ $routes->group('saved', ['filter' => 'session_auth'], function ($routes) {
     $routes->add('delete/(:any)', 'Download::browser_file_delete/$1');
 });
 
-$routes->get('setup/text-tables', 'DatabaseSetup::createTextTables');
-$routes->get('debug/info', 'Debug::info');
+if (ENVIRONMENT !== 'production') {
+    $routes->get('debug/info', 'Debug::info');
+}
 
 /*
  * --------------------------------------------------------------------

@@ -142,13 +142,12 @@ class FilesApi extends ApiController
         }
 
         if (is_resource($fileData['stream'])) {
-            $this->response->sendHeaders();
-            fpassthru($fileData['stream']);
+            $content = stream_get_contents($fileData['stream']);
             fclose($fileData['stream']);
-            exit;
+            return $this->response->download(basename($origName), $content);
         }
 
-        return $this->response->download($origName, $fileData['stream']);
+        return $this->response->download(basename($origName), (string) $fileData['stream']);
     }
 
     public function upload()
@@ -223,31 +222,58 @@ class FilesApi extends ApiController
     public function delete($id = null)
     {
         $mod_upload = new ModUpload();
+        $mod_visitors = new \App\Models\ModVisitors();
         $json = $this->request->getJSON(true) ?: $this->request->getRawInput();
-        $file_uuid = $id ?: ($json['file_uuid'] ?? $this->request->getVar('file_uuid'));
+        $file_uuid = $id ?: ($json['file_uuid'] ?? $json['var_file_uuid'] ?? $this->request->getVar('file_uuid') ?? $this->request->getVar('var_file_uuid'));
 
         if (empty($file_uuid)) {
             return $this->respondError('File UUID is required for deletion', 400);
         }
 
-        $found = $mod_upload->file_get_uploaded_by_file_uuid($file_uuid);
-        $diskName = !empty($found) ? ($found[0]->up_file_Sys_Name ?? $found[0]->up_file_Name) : null;
+        $sess_id = $json['var_sess_id'] ?? $json['session_id'] ?? $this->request->getVar('var_sess_id') ?? $this->request->getVar('var_auth_code_id') ?? session()->get('sess_id') ?? $this->request->getHeaderLine('X-Session-ID');
+        if (!empty($sess_id) && is_numeric($sess_id)) {
+            $sess = $mod_visitors->auth_codes_get_phone_by_auth_code_id($sess_id);
+            if (!empty($sess)) {
+                $sess_id = $sess[0]->auth_codes_uuid;
+            }
+        }
 
+        $found = $mod_upload->file_get_uploaded_by_file_uuid($file_uuid);
+        if (empty($found)) {
+            return $this->respondError('File not found or already deleted', 404);
+        }
+
+        $fileRecord = $found[0];
+        if (!empty($sess_id) && $fileRecord->up_file_session_id !== 'general' && $fileRecord->up_file_session_id !== $sess_id) {
+            return $this->respondError('Unauthorized: You do not have permission to delete this file', 403);
+        }
+
+        $diskName = $fileRecord->up_file_Sys_Name ?? $fileRecord->up_file_Name ?? null;
         $deleted = $mod_upload->file_delete_uploaded_files(['up_file_uuid' => $file_uuid]);
 
         if ($deleted) {
             if ($diskName) {
                 StorageService::getInstance()->move("active/{$diskName}", "trash/{$diskName}");
             }
-            return $this->respondSuccess(['file_uuid' => $file_uuid], 'File deleted successfully');
+            return $this->respond([
+                'success' => true,
+                'status'  => '1',
+                'code'    => 200,
+                'message' => 'File deleted successfully',
+                'uuid'    => $file_uuid,
+                'name'    => $fileRecord->up_file_Orig_Name ?? $diskName,
+                'time'    => date('Y-m-d H:i:s'),
+                'data'    => ['file_uuid' => $file_uuid]
+            ], 200);
         }
 
-        return $this->respondError('File not found or already deleted', 404);
+        return $this->respondError('Failed to delete file', 500);
     }
 
     public function batchDelete()
     {
         $mod_upload = new ModUpload();
+        $mod_visitors = new \App\Models\ModVisitors();
         $json = $this->request->getJSON(true) ?: $this->request->getPost();
 
         $file_uuids = $json['var_file_ids'] ?? $json['file_uuids'] ?? [];
@@ -260,14 +286,29 @@ class FilesApi extends ApiController
             return $this->respondError('Array of file UUIDs required for batch deletion', 400);
         }
 
+        $sess_id = $json['var_sess_id'] ?? $json['session_id'] ?? $this->request->getVar('var_sess_id') ?? $this->request->getVar('var_auth_code_id') ?? session()->get('sess_id') ?? $this->request->getHeaderLine('X-Session-ID');
+        if (!empty($sess_id) && is_numeric($sess_id)) {
+            $sess = $mod_visitors->auth_codes_get_phone_by_auth_code_id($sess_id);
+            if (!empty($sess)) {
+                $sess_id = $sess[0]->auth_codes_uuid;
+            }
+        }
+
         $storage = StorageService::getInstance();
         $deleted_count = 0;
         foreach ($file_uuids as $uuid) {
             $uuid = trim($uuid);
             if (!empty($uuid)) {
                 $found = $mod_upload->file_get_uploaded_by_file_uuid($uuid);
-                $diskName = !empty($found) ? ($found[0]->up_file_Sys_Name ?? $found[0]->up_file_Name) : null;
+                if (empty($found)) {
+                    continue;
+                }
+                $fileRecord = $found[0];
+                if (!empty($sess_id) && $fileRecord->up_file_session_id !== 'general' && $fileRecord->up_file_session_id !== $sess_id) {
+                    continue;
+                }
 
+                $diskName = $fileRecord->up_file_Sys_Name ?? $fileRecord->up_file_Name ?? null;
                 $deleted = $mod_upload->file_delete_uploaded_files(['up_file_uuid' => $uuid]);
                 if ($deleted) {
                     $deleted_count++;

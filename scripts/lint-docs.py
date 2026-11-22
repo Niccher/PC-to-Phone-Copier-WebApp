@@ -14,6 +14,7 @@ import sys
 import os
 import re
 from pathlib import Path
+from typing import List, Tuple
 
 MAX_README_LINES = 160
 
@@ -35,10 +36,10 @@ SECRET_PATTERNS = [
     (r'eyJ[A-Za-z0-9-_=]+\.[A-Za-z0-9-_=]+\.?[A-Za-z0-9-_.+/=]*', "JWT Token"),
 ]
 
-def lint_readme(repo_root: Path):
+def lint_readme(repo_root: Path) -> Tuple[List[str], List[str]]:
     readme_path = repo_root / "README.md"
-    errors = []
-    warnings = []
+    errors: List[str] = []
+    warnings: List[str] = []
 
     if not readme_path.exists():
         return ["README.md not found in repository root."], []
@@ -70,9 +71,9 @@ def lint_readme(repo_root: Path):
 
     return errors, warnings
 
-def lint_markdown_links(repo_root: Path):
-    errors = []
-    link_pattern = re.compile(r'\[([^\]]+)\]\(([^)]+)\)')
+def lint_markdown_links(repo_root: Path) -> List[str]:
+    errors: List[str] = []
+    link_pattern = re.compile(r'(?<!\!)\[([^\]]+)\]\(([^)]+)\)')
 
     for md_file in repo_root.glob("**/*.md"):
         # Skip vendor, node_modules, git, and skill definitions
@@ -104,8 +105,8 @@ def lint_markdown_links(repo_root: Path):
 
     return errors
 
-def lint_mermaid_blocks(repo_root: Path):
-    errors = []
+def lint_mermaid_blocks(repo_root: Path) -> List[str]:
+    errors: List[str] = []
     for md_file in repo_root.glob("**/*.md"):
         parts = md_file.parts
         if any(p in parts for p in ['.git', 'vendor', 'node_modules']):
@@ -121,7 +122,7 @@ def lint_mermaid_blocks(repo_root: Path):
 
     return errors
 
-def main():
+def main() -> None:
     root = Path(sys.argv[1] if len(sys.argv) > 1 else ".").resolve()
     print(f"Linting documentation in: {root}")
 

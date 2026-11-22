@@ -143,7 +143,7 @@ class TypeText extends BaseController
                     </div>
                     <div class="card-body p-4 pt-0">
                         <div class="text-muted small mb-3"><i class="mdi mdi-clock-outline me-1"></i>Created: ' . date('M j, Y H:i', strtotime($text->text_created_at)) . '</div>
-                        <div class="content-box shadow-sm">' . ($text->text_content) . '</div>
+                        <div class="content-box shadow-sm">' . nl2br(htmlspecialchars($text->text_content)) . '</div>
                         ' . ($text->text_expiration_policy == 2 ? '<div class="alert alert-warning mt-4 py-2 small"><i class="mdi mdi-alert-circle-outline me-1"></i>This text has been permanently deleted from the server now that you have viewed it.</div>' : '') . '
                     </div>
                     <div class="card-footer bg-light text-center py-3 border-0 rounded-bottom-15">

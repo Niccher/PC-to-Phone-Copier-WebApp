@@ -268,6 +268,7 @@ class FileManager extends BaseController
 
         $storage = StorageService::getInstance();
         $filesAdded = 0;
+        $usedNames = [];
         foreach ($file_uuids as $uuid) {
             $file_data = $mod_upload->file_get_uploaded_by_file_uuid($uuid);
             if (!empty($file_data) && isset($file_data[0])) {
@@ -275,11 +276,22 @@ class FileManager extends BaseController
                 $diskName = basename($file->up_file_Sys_Name ?? $file->up_file_Name ?? '');
                 $origName = basename($file->up_file_Orig_Name ?? $diskName);
 
+                $entryName = $origName;
+                if (isset($usedNames[$origName])) {
+                    $usedNames[$origName]++;
+                    $pathInfo = pathinfo($origName);
+                    $filename = $pathInfo['filename'];
+                    $ext = !empty($pathInfo['extension']) ? ('.' . $pathInfo['extension']) : '';
+                    $entryName = "{$filename} ({$usedNames[$origName]}){$ext}";
+                } else {
+                    $usedNames[$origName] = 0;
+                }
+
                 $fileData = $storage->downloadStream("active/{$diskName}") ?? $storage->downloadStream($diskName);
                 if ($fileData && is_resource($fileData['stream'])) {
                     $content = stream_get_contents($fileData['stream']);
                     fclose($fileData['stream']);
-                    $zip->addFromString($origName, $content);
+                    $zip->addFromString($entryName, $content);
                     $filesAdded++;
                 }
             }

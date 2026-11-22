@@ -136,13 +136,46 @@ class ModUpload extends Model
 
     public function restore_file($file)
     {
-        $arr = (array)$file;
-        unset($arr['deleted_at']);
-        $this->db->table('tbl_files')->insert($arr);
-        $uuid = $file->uuid ?? $file->up_file_uuid;
-        return $this->db->table('tbl_files_trash')
+        $fileObj = (object)$file;
+        $uuid = $fileObj->uuid ?? $fileObj->up_file_uuid ?? null;
+        if (!$uuid) {
+            return false;
+        }
+
+        $allowedColumns = [
+            'uuid', 'session_id', 'original_name', 'system_name',
+            'file_type', 'file_size', 'created_at', 'thumbnail_path',
+            'tags', 'category', 'description', 'preview_available',
+            'width', 'height', 'expiration_policy', 'expires_at'
+        ];
+
+        $rawTrash = $this->db->table('tbl_files_trash')
             ->where('uuid', $uuid)
-            ->delete();
+            ->get()
+            ->getRowArray();
+
+        if (!$rawTrash) {
+            return false;
+        }
+
+        $insertData = [];
+        foreach ($allowedColumns as $col) {
+            if (array_key_exists($col, $rawTrash)) {
+                $insertData[$col] = $rawTrash[$col];
+            }
+        }
+
+        $this->db->transBegin();
+        $this->db->table('tbl_files')->insert($insertData);
+        $this->db->table('tbl_files_trash')->where('uuid', $uuid)->delete();
+
+        if ($this->db->transStatus() === false) {
+            $this->db->transRollback();
+            return false;
+        }
+
+        $this->db->transCommit();
+        return true;
     }
 
     public function permanent_delete_file($file_uuid, $sess_id)
@@ -207,5 +240,161 @@ class ModUpload extends Model
             'sql' => ['icon' => 'database', 'color' => 'text-info'],
         ];
         return $map[$ext] ?? ['icon' => 'file-outline', 'color' => 'text-muted'];
+    }
+
+    public function search_files($sess_id, $search_term = '', $category = '', $tags = [], $file_type = '')
+    {
+        $builder = $this->db->table('tbl_files');
+        $builder->select('*, uuid as up_file_uuid, session_id as up_file_session_id, original_name as up_file_Orig_Name, system_name as up_file_Sys_Name, file_type as up_file_Type, file_size as up_file_Size, created_at as up_file_Created_at, thumbnail_path as up_file_thumbnail, tags as up_file_tags, category as up_file_category, description as up_file_description');
+
+        if ($sess_id !== 'general') {
+            $builder->groupStart()
+                ->where('session_id', $sess_id)
+                ->orWhere('session_id', 'general')
+                ->groupEnd();
+        }
+
+        if (!empty($search_term)) {
+            $builder->groupStart()
+                ->like('original_name', $search_term)
+                ->orLike('description', $search_term)
+                ->orLike('tags', $search_term)
+                ->groupEnd();
+        }
+
+        if (!empty($category)) {
+            $builder->where('category', $category);
+        }
+
+        if (!empty($file_type)) {
+            $builder->like('file_type', $file_type);
+        }
+
+        if (!empty($tags) && is_array($tags)) {
+            foreach ($tags as $tag) {
+                $tag = trim($tag);
+                if (!empty($tag)) {
+                    $builder->like('tags', $tag);
+                }
+            }
+        }
+
+        return $builder->orderBy('created_at', 'DESC')->get()->getResult();
+    }
+
+    public function rename_file($file_uuid, $new_name)
+    {
+        if (empty($file_uuid) || empty($new_name)) {
+            return false;
+        }
+        return $this->db->table('tbl_files')
+            ->where('uuid', $file_uuid)
+            ->update(['original_name' => $new_name]);
+    }
+
+    public function update_file_metadata($file_uuid, array $metadata)
+    {
+        if (empty($file_uuid) || empty($metadata)) {
+            return false;
+        }
+        $data = [];
+        if (isset($metadata['up_file_category']) || isset($metadata['category'])) {
+            $data['category'] = $metadata['up_file_category'] ?? $metadata['category'];
+        }
+        if (isset($metadata['up_file_description']) || isset($metadata['description'])) {
+            $data['description'] = $metadata['up_file_description'] ?? $metadata['description'];
+        }
+        if (isset($metadata['up_file_tags']) || isset($metadata['tags'])) {
+            $tagsVal = $metadata['up_file_tags'] ?? $metadata['tags'];
+            $data['tags'] = is_array($tagsVal) ? implode(',', $tagsVal) : $tagsVal;
+        }
+        if (empty($data)) {
+            return false;
+        }
+        return $this->db->table('tbl_files')
+            ->where('uuid', $file_uuid)
+            ->update($data);
+    }
+
+    public function add_file_tag($file_uuid, $tag_name)
+    {
+        $tag_name = trim($tag_name);
+        if (empty($file_uuid) || empty($tag_name)) {
+            return false;
+        }
+        $row = $this->db->table('tbl_files')->select('tags')->where('uuid', $file_uuid)->get()->getRow();
+        if (!$row) {
+            return false;
+        }
+        $existing = !empty($row->tags) ? array_map('trim', explode(',', $row->tags)) : [];
+        if (!in_array($tag_name, $existing)) {
+            $existing[] = $tag_name;
+        }
+        return $this->db->table('tbl_files')
+            ->where('uuid', $file_uuid)
+            ->update(['tags' => implode(',', array_filter($existing))]);
+    }
+
+    public function remove_file_tag($file_uuid, $tag_name)
+    {
+        $tag_name = trim($tag_name);
+        if (empty($file_uuid) || empty($tag_name)) {
+            return false;
+        }
+        $row = $this->db->table('tbl_files')->select('tags')->where('uuid', $file_uuid)->get()->getRow();
+        if (!$row) {
+            return false;
+        }
+        $existing = !empty($row->tags) ? array_map('trim', explode(',', $row->tags)) : [];
+        $updated = array_diff($existing, [$tag_name]);
+        return $this->db->table('tbl_files')
+            ->where('uuid', $file_uuid)
+            ->update(['tags' => implode(',', array_values($updated))]);
+    }
+
+    public function update_file_description($file_uuid, $description)
+    {
+        if (empty($file_uuid)) {
+            return false;
+        }
+        return $this->db->table('tbl_files')
+            ->where('uuid', $file_uuid)
+            ->update(['description' => $description]);
+    }
+
+    public function get_file_categories()
+    {
+        return [
+            'Images',
+            'Documents',
+            'Audio',
+            'Video',
+            'Archives',
+            'Code',
+            'Other'
+        ];
+    }
+
+    public function get_file_tags()
+    {
+        $rows = $this->db->table('tbl_files')
+            ->select('tags')
+            ->where('tags IS NOT NULL')
+            ->where('tags !=', '')
+            ->get()
+            ->getResult();
+
+        $allTags = [];
+        foreach ($rows as $r) {
+            if (!empty($r->tags)) {
+                $parts = array_map('trim', explode(',', $r->tags));
+                foreach ($parts as $p) {
+                    if (!empty($p) && !in_array($p, $allTags)) {
+                        $allTags[] = $p;
+                    }
+                }
+            }
+        }
+        return $allTags;
     }
 }

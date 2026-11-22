@@ -49,13 +49,12 @@ class Download extends BaseController
 			}
 
 			if (is_resource($fileData['stream'])) {
-				$this->response->sendHeaders();
-				fpassthru($fileData['stream']);
+				$content = stream_get_contents($fileData['stream']);
 				fclose($fileData['stream']);
-				exit;
+				return $this->response->download(basename($origName), $content);
 			}
 
-			return $this->response->download($origName, $fileData['stream']);
+			return $this->response->download(basename($origName), (string) $fileData['stream']);
 		}
 		else {
 			return $this->respond([

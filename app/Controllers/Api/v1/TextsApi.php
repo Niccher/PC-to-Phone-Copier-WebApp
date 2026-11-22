@@ -74,19 +74,45 @@ class TextsApi extends ApiController
     public function delete($id = null)
     {
         $mod_text = new ModText();
+        $mod_visitors = new \App\Models\ModVisitors();
         $json = $this->request->getJSON(true) ?: $this->request->getRawInput();
-        $text_uuid = $id ?: ($json['var_text_uuid'] ?? $json['text_uuid'] ?? $this->request->getVar('text_uuid'));
+        $text_uuid = $id ?: ($json['var_text_uuid'] ?? $json['text_uuid'] ?? $this->request->getVar('var_text_uuid') ?? $this->request->getVar('text_uuid'));
 
         if (empty($text_uuid)) {
             return $this->respondError('Text UUID required for deletion', 400);
         }
 
+        $sess_id = $json['var_sess_id'] ?? $json['session_id'] ?? $this->request->getVar('var_sess_id') ?? $this->request->getVar('var_auth_code_id') ?? session()->get('sess_id') ?? $this->request->getHeaderLine('X-Session-ID');
+        if (!empty($sess_id) && is_numeric($sess_id)) {
+            $sess = $mod_visitors->auth_codes_get_phone_by_auth_code_id($sess_id);
+            if (!empty($sess)) {
+                $sess_id = $sess[0]->auth_codes_uuid;
+            }
+        }
+
+        $found = $mod_text->text_get_uploaded_by_uuid($text_uuid);
+        if (empty($found)) {
+            return $this->respondError('Text not found or already deleted', 404);
+        }
+
+        $textRecord = $found[0];
+        if (!empty($sess_id) && $textRecord->text_session_id !== 'general' && $textRecord->text_session_id !== $sess_id) {
+            return $this->respondError('Unauthorized: You do not have permission to delete this text', 403);
+        }
+
         $deleted = $mod_text->text_to_delete($text_uuid);
 
         if ($deleted) {
-            return $this->respondSuccess(['text_uuid' => $text_uuid], 'Text deleted successfully');
+            return $this->respond([
+                'success' => true,
+                'status'  => '1',
+                'code'    => 200,
+                'message' => 'Text deleted successfully',
+                'uuid'    => $text_uuid,
+                'data'    => ['text_uuid' => $text_uuid]
+            ], 200);
         }
 
-        return $this->respondError('Text not found or already deleted', 404);
+        return $this->respondError('Failed to delete text', 500);
     }
 }

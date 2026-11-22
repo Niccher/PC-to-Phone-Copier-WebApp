@@ -92,13 +92,44 @@ class ModText extends Model
     }
 
     public function restore_text($text) {
-        $arr = (array)$text;
-        unset($arr['deleted_at']);
-        $this->db->table('tbl_texts')->insert($arr);
-        $uuid = $text->uuid ?? $text->text_uuid;
-        return $this->db->table('tbl_texts_trash')
+        $textObj = (object)$text;
+        $uuid = $textObj->uuid ?? $textObj->text_uuid ?? null;
+        if (!$uuid) {
+            return false;
+        }
+
+        $allowedColumns = [
+            'uuid', 'session_id', 'device_uuid', 'title',
+            'content', 'source', 'created_at', 'copy_count'
+        ];
+
+        $rawTrash = $this->db->table('tbl_texts_trash')
             ->where('uuid', $uuid)
-            ->delete();
+            ->get()
+            ->getRowArray();
+
+        if (!$rawTrash) {
+            return false;
+        }
+
+        $insertData = [];
+        foreach ($allowedColumns as $col) {
+            if (array_key_exists($col, $rawTrash)) {
+                $insertData[$col] = $rawTrash[$col];
+            }
+        }
+
+        $this->db->transBegin();
+        $this->db->table('tbl_texts')->insert($insertData);
+        $this->db->table('tbl_texts_trash')->where('uuid', $uuid)->delete();
+
+        if ($this->db->transStatus() === false) {
+            $this->db->transRollback();
+            return false;
+        }
+
+        $this->db->transCommit();
+        return true;
     }
 
     public function permanent_delete_text($text_uuid, $sess_id) {
