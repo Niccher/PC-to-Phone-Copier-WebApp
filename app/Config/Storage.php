@@ -14,12 +14,12 @@ class Storage extends BaseConfig
     /**
      * MinIO / S3 internal API endpoint
      */
-    public string $endpoint = 'http://minio:9000';
+    public string $endpoint = 'http://p2p-storage:9000';
 
     /**
      * MinIO / S3 public API endpoint for presigned URLs
      */
-    public string $publicEndpoint = 'http://localhost:9000';
+    public string $publicEndpoint = 'http://localhost/s3';
 
     /**
      * Access Key ID

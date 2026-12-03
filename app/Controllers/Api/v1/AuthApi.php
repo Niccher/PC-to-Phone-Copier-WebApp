@@ -5,6 +5,10 @@ namespace App\Controllers\Api\v1;
 use App\Models\ModAndroid;
 use App\Models\ModVisitors;
 
+/**
+ * REST API v1 authentication & pairing controller: 6-digit/QR pairing with
+ * Redis rate limiting & TTL, session listing, reactivation, and status checks.
+ */
 class AuthApi extends ApiController
 {
     public function pair()
@@ -23,6 +27,13 @@ class AuthApi extends ApiController
             return $this->respondError('Pairing code is required', 400);
         }
 
+        // Redis Rate Limiting (Prevent brute-force guessing of 6-digit PINs)
+        $redis = new \App\Libraries\RedisService();
+        $clientIp = $this->request->getIPAddress();
+        if (!$redis->checkRateLimit($clientIp, 20, 60)) {
+            return $this->respondError('Too many pairing attempts. Please wait a minute.', 429);
+        }
+
         $auth_data['auth_text_code'] = $auth_code;
         $auth_data['auth_qr_code']   = $auth_code;
 
@@ -32,6 +43,23 @@ class AuthApi extends ApiController
             $sess_uuid = $auth_code_uuid[0]->auth_codes_uuid;
             $auth_code_id = $auth_code_uuid[0]->id;
 
+            // Enforce 5-minute TTL on pairing codes if not already paired
+            $check_validity = $mod_visitors->auth_codes_has_tested_valid(['auth_codes_uuid' => $sess_uuid]);
+            if (empty($check_validity)) {
+                $redisSess = $redis->getPairingCode((string)$auth_code);
+                if ($redis->isAvailable() && $redisSess === null) {
+                    // Fallback check on MySQL created_at timestamp if available
+                    $db = \Config\Database::connect();
+                    $codeRow = $db->table('tbl_pairing_codes')->where('id', $auth_code_id)->get()->getRow();
+                    if ($codeRow && isset($codeRow->created_at) && !empty($codeRow->created_at) && strtotime($codeRow->created_at) < (time() - 300)) {
+                        return $this->respondError('Pairing code has expired. Please refresh the QR page.', 401, [
+                            'auth_status' => 'False',
+                            'auth_type'   => 'False',
+                        ]);
+                    }
+                }
+            }
+
             $reg_data = [
                 'checked_auth_code_id' => $auth_code_id,
                 'auth_codes_uuid'      => $sess_uuid,
@@ -39,11 +67,13 @@ class AuthApi extends ApiController
                 'created_at'           => $dated,
             ];
 
-            $check_validity = $mod_visitors->auth_codes_has_tested_valid(['auth_codes_uuid' => $sess_uuid]);
-
             if (empty($check_validity)) {
                 $mod_android->android_register_test($reg_data);
             }
+
+            // Consume pairing code from Redis and notify browser in real-time
+            $redis->deletePairingCode((string)$auth_code);
+            $redis->publishEvent($sess_uuid, 'paired');
 
             return $this->respondSuccess([
                 'auth_status'       => 'True',
@@ -87,6 +117,11 @@ class AuthApi extends ApiController
 
     public function reactivate()
     {
+        $redis = new \App\Libraries\RedisService();
+        if (!$redis->checkRateLimit($this->request->getIPAddress(), 20, 60)) {
+            return $this->respondError('Too many reactivation attempts. Please wait a minute.', 429);
+        }
+
         $db = \Config\Database::connect();
         $json = $this->request->getJSON(true) ?: $this->request->getPost();
 

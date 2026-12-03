@@ -30,6 +30,10 @@ class StorageService
      */
     public function getClient(): ?S3Client
     {
+        if (strtolower($this->config->driver) === 'local') {
+            return null;
+        }
+
         if ($this->s3Client !== null) {
             return $this->s3Client;
         }

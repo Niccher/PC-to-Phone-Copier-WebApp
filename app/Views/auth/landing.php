@@ -358,8 +358,6 @@
                             if (response == 'valid') {
                                 saveRecentSession(num_code);
                                 window.location.replace("<?php echo base_url('home'); ?>");
-                            } else {
-                                console.log("Not Verified");
                             }
                         }
                     });

@@ -7,6 +7,10 @@ use CodeIgniter\Filters\FilterInterface;
 use CodeIgniter\HTTP\RequestInterface;
 use CodeIgniter\HTTP\ResponseInterface;
 
+/**
+ * Enforces X-Device-UUID header authentication on /api/v1/* endpoints, caching
+ * verified devices (24h positive / 15s negative) and exempting public handshake routes.
+ */
 class ApiDeviceAuth implements FilterInterface
 {
     public function before(RequestInterface $request, $arguments = null)
@@ -53,7 +57,8 @@ class ApiDeviceAuth implements FilterInterface
                 ->getRow();
 
             $isAuth = $device ? true : false;
-            cache()->save($cacheKey, $isAuth, 86400); // Cache verification for 24h
+            // Cache positive auth for 24h; keep negative cache very short (15s) to avoid locking out newly registering devices
+            cache()->save($cacheKey, $isAuth, $isAuth ? 86400 : 15);
 
             // Sync device headers into tbl_devices metadata if present
             if ($device && (!empty($deviceBrand) || !empty($deviceModel))) {

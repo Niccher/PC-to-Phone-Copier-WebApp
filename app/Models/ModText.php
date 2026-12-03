@@ -4,6 +4,10 @@ namespace App\Models;
 
 use CodeIgniter\Model;
 
+/**
+ * Data access model for active and trashed text snippets (tbl_texts, tbl_texts_trash),
+ * strictly scoped by session_id with transactional soft-delete and restore.
+ */
 class ModText extends Model
 {
     public function text_save($text_info) {
@@ -28,14 +32,7 @@ class ModText extends Model
         $builder->select('*, id as text_id, uuid as text_uuid, session_id as text_session_id, device_uuid as text_dev_id, title as text_title, content as text_content, source as text_source, created_at as text_created_at, copy_count as text_count')
             ->orderBy('created_at', 'DESC');
 
-        if ($sess_id !== 'general') {
-            $builder->groupStart()
-                ->where('session_id', $sess_id)
-                ->orWhere('session_id', 'general')
-                ->groupEnd();
-        } else {
-            $builder->where('session_id', 'general');
-        }
+        $builder->where('session_id', $sess_id);
 
         if ($limit !== null) {
             $builder->limit($limit);
@@ -64,13 +61,20 @@ class ModText extends Model
         if (empty($rows)) return false;
 
         $text_info = $rows[0];
+        unset($text_info['id']);
         $text_info['deleted_at'] = date('Y-m-d H:i:s');
 
-        $builder
-            ->where('uuid', $text_uuid)
-            ->delete();
+        $this->db->transBegin();
+        $this->db->table('tbl_texts_trash')->insert($text_info);
+        $this->db->table('tbl_texts')->where('uuid', $text_uuid)->delete();
 
-        return $this->db->table('tbl_texts_trash')->insert($text_info);
+        if ($this->db->transStatus() === false) {
+            $this->db->transRollback();
+            return false;
+        }
+
+        $this->db->transCommit();
+        return true;
     }
 
     public function get_deleted_texts($sess_id) {

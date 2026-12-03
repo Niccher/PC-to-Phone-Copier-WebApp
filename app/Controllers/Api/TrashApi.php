@@ -8,6 +8,10 @@ use App\Models\ModUpload;
 use App\Models\ModText;
 use CodeIgniter\API\ResponseTrait;
 
+/**
+ * Session-authenticated Trash API for restoring soft-deleted files/texts,
+ * permanently purging individual items, and emptying session trash.
+ */
 class TrashApi extends BaseController
 {
     use ResponseTrait;
@@ -49,6 +53,9 @@ class TrashApi extends BaseController
                 StorageService::getInstance()->move("trash/{$diskName}", "active/{$diskName}");
             }
 
+            // Broadcast real-time reload event via Redis Pub/Sub
+            (new \App\Libraries\RedisService())->publishEvent((string)$sessId, 'reload');
+
             return $this->respond(['success' => true, 'message' => 'File restored successfully']);
         } catch (\Exception $e) {
             return $this->respond(['success' => false, 'message' => 'Failed to restore file: ' . $e->getMessage()], 500);
@@ -76,6 +83,9 @@ class TrashApi extends BaseController
             unset($text->up_text_deleted_id);
             unset($text->deleted_at);
             $this->modText->restore_text($text);
+
+            // Broadcast real-time reload event via Redis Pub/Sub
+            (new \App\Libraries\RedisService())->publishEvent((string)$sessId, 'reload');
 
             return $this->respond(['success' => true, 'message' => 'Text restored successfully']);
         } catch (\Exception $e) {
@@ -105,6 +115,7 @@ class TrashApi extends BaseController
                     $storage->delete("trash/{$diskName}");
                     $storage->delete("active/{$diskName}");
                 }
+                (new \App\Libraries\RedisService())->publishEvent((string)$sessId, 'reload');
                 return $this->respond(['success' => true, 'message' => 'File permanently deleted']);
             } else {
                 return $this->respond(['success' => false, 'message' => 'File not found or already deleted'], 404);
@@ -128,6 +139,7 @@ class TrashApi extends BaseController
             $deleted = $this->modText->permanent_delete_text($textUuid, $sessId);
 
             if ($deleted) {
+                (new \App\Libraries\RedisService())->publishEvent((string)$sessId, 'reload');
                 return $this->respond(['success' => true, 'message' => 'Text permanently deleted']);
             } else {
                 return $this->respond(['success' => false, 'message' => 'Text not found or already deleted'], 404);
@@ -167,6 +179,7 @@ class TrashApi extends BaseController
             }
 
             $totalDeleted = $filesDeleted + $textsDeleted;
+            (new \App\Libraries\RedisService())->publishEvent((string)$sessId, 'reload');
 
             return $this->respond([
                 'success' => true,

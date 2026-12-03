@@ -8,12 +8,16 @@ This document details how to run automated tests for P2P Copier WebApp using PHP
 
 Testing is configured in `phpunit.xml.dist` located at the root of the repository.
 
-### Running All Tests
+### Running Live Smoke Tests
 ```bash
-# Inside the docker container
-docker compose exec p2p-copier vendor/bin/phpunit
+# Run end-to-end HTTP smoke checks against a running stack
+bash scripts/smoke-test.sh http://127.0.0.1
+```
 
-# Or on host (if PHPUnit is installed via Composer)
+### Running PHPUnit (Local Dev Environment)
+```bash
+# Install dev dependencies locally first (Docker production image uses --no-dev)
+composer install
 vendor/bin/phpunit
 ```
 

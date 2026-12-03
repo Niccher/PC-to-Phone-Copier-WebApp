@@ -8,151 +8,168 @@ use App\Models\ModAndroid;
 use CodeIgniter\API\ResponseTrait;
 use App\Libraries\QR_Generator;
 
+/**
+ * Renders the dynamic QR/PIN pairing landing page, records visitor telemetry,
+ * seeds ephemeral pairing codes in MySQL/Redis, and handles session logout.
+ */
 class Auth extends BaseController{
-	use ResponseTrait;
+    use ResponseTrait;
 
-	public function landing(){
-		//QR_Scan
-		$this->qr_scan = new QR_Generator();
+    protected $qr_scan;
 
-		$data_alphanum =  random_string('alnum', 12);
-		$data_num =  random_string('numeric', 6);
+    public function landing(){
+        //QR_Scan
+        $this->qr_scan = new QR_Generator();
 
-		$save_name  = bin2hex($data_alphanum) . '.png';
+        $data_alphanum =  random_string('alnum', 12);
+        $data_num =  random_string('numeric', 6);
 
-		/* QR Code File Directory Initialize */
-		$dir = FCPATH . 'assets/media/';
-		if (! file_exists($dir)) {
-			mkdir($dir, 0775, true);
-		}
+        $save_name  = bin2hex($data_alphanum) . '.png';
 
-		/* QR Configuration  */
-		$config['cacheable']    = true;
-		$config['imagedir']     = 'assets/media/';
-		$config['quality']      = true;
-		$config['size']         = '1024';
-		$config['black']        = [0, 0, 0];
-		$config['white']        = [255, 255, 255];
-		$this->qr_scan->initialize($config);
+        /* QR Code File Directory Initialize */
+        $dir = FCPATH . 'assets/media/';
+        if (! file_exists($dir)) {
+            mkdir($dir, 0775, true);
+        } else {
+            // Prune stale QR code PNGs older than 15 minutes to prevent unbounded disk growth
+            $cutoff = time() - 900;
+            foreach (glob($dir . '*.png') ?: [] as $oldQr) {
+                if (is_file($oldQr) && filemtime($oldQr) < $cutoff) {
+                    @unlink($oldQr);
+                }
+            }
+        }
 
-		/* Dynamic server base URL for mobile QR auto-configuration */
-		$scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
-		$host = $_SERVER['HTTP_HOST'] ?? 'localhost';
-		$serverUrl = $scheme . '://' . $host;
+        /* QR Configuration  */
+        $config['cacheable']    = true;
+        $config['imagedir']     = 'assets/media/';
+        $config['quality']      = true;
+        $config['size']         = '1024';
+        $config['black']        = [0, 0, 0];
+        $config['white']        = [255, 255, 255];
+        $this->qr_scan->initialize($config);
 
-		$qrPayload = json_encode([
-			'v'    => 1,
-			'srv'  => $serverUrl,
-			'code' => $data_num,
-			'sess' => bin2hex($data_alphanum),
-		]);
+        /* Dynamic server base URL for mobile QR auto-configuration (respect reverse proxy headers) */
+        $forwardedProto = strtolower($this->request->getHeaderLine('X-Forwarded-Proto'));
+        $scheme = ($forwardedProto === 'https' || (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')) ? 'https' : 'http';
+        $host = $_SERVER['HTTP_HOST'] ?? 'localhost';
+        $serverUrl = $scheme . '://' . $host;
 
-		/* QR Data  */
-		$params['data']       = $qrPayload;
-		$params['level']      = 'M'; // L M Q H
-		$params['size']       = 10; // 1 2 3 4 5 6 7 8 9 10
-		$params['savename']   = $dir . $save_name;
-		$params['filepath']   = $config['imagedir'] . $save_name;
-		$params['data_num']   = $data_num;
-		$params['server_url'] = $serverUrl;
-		$params['qr_payload'] = $qrPayload;
-		$params['data_codes'] = base64_encode($data_num . "---". $data_alphanum);
-		$this->qr_scan->generate($params);
+        $qrPayload = json_encode([
+            'v'    => 1,
+            'srv'  => $serverUrl,
+            'code' => $data_num,
+            'sess' => bin2hex($data_alphanum),
+        ]);
 
-		$mod_visitors = new ModVisitors();
-		$dated = date('Y-m-d H:i:s');
+        /* QR Data  */
+        $params['data']       = $qrPayload;
+        $params['level']      = 'M'; // L M Q H
+        $params['size']       = 10; // 1 2 3 4 5 6 7 8 9 10
+        $params['savename']   = $dir . $save_name;
+        $params['filepath']   = $config['imagedir'] . $save_name;
+        $params['data_num']   = $data_num;
+        $params['server_url'] = $serverUrl;
+        $params['qr_payload'] = $qrPayload;
+        $params['data_codes'] = base64_encode($data_num . "---". $data_alphanum);
+        $this->qr_scan->generate($params);
 
-		$agent = $this->request->getUserAgent();
+        $mod_visitors = new ModVisitors();
+        $dated = date('Y-m-d H:i:s');
 
-		$visitor_data = [
-			'visited_at'       => $dated,
-			'client_ip'        => $this->request->getIPAddress(),
-			'user_agent'       => (string)$agent,
-			'browser'          => ($agent->isBrowser()) ? $agent->getBrowser() . ' ' . $agent->getVersion() : 'Unknown',
-			'is_robot'         => ($agent->isRobot()) ? $agent->getRobot() : 'Unknown',
-			'is_mobile'        => ($agent->isMobile()) ? $agent->getMobile() : 'Unknown',
-			'operating_system' => $agent->getPlatform(),
-			'referrer'         => ($agent->isReferral()) ? $agent->referrer() : 'Unknown',
-			'http_method'      => $this->request->getMethod(),
-		];
+        $agent = $this->request->getUserAgent();
 
-		$auth_data = [
-			'session_uuid' => bin2hex($data_alphanum),
-			'pairing_code' => $data_num,
-		];
+        $visitor_data = [
+            'visited_at'       => $dated,
+            'client_ip'        => $this->request->getIPAddress(),
+            'user_agent'       => (string)$agent,
+            'browser'          => ($agent->isBrowser()) ? $agent->getBrowser() . ' ' . $agent->getVersion() : 'Unknown',
+            'is_robot'         => ($agent->isRobot()) ? $agent->getRobot() : 'Unknown',
+            'is_mobile'        => ($agent->isMobile()) ? $agent->getMobile() : 'Unknown',
+            'operating_system' => $agent->getPlatform(),
+            'referrer'         => ($agent->isReferral()) ? $agent->referrer() : 'Unknown',
+            'http_method'      => $this->request->getMethod(),
+        ];
 
-		$mod_visitors->vistor_register($visitor_data);
-		$mod_visitors->auth_codes_register($auth_data);
+        $auth_data = [
+            'session_uuid' => bin2hex($data_alphanum),
+            'pairing_code' => $data_num,
+        ];
 
-		return view('auth/landing', $params);
-	}
+        $mod_visitors->vistor_register($visitor_data);
+        $mod_visitors->auth_codes_register($auth_data);
 
-	public function login(){
-		return view('includes/header_auth')
-			.view('auth/login')
-			.view('includes/footer_auth');
-	}
+        // Store in Redis with 5-minute TTL for instant sub-millisecond retrieval
+        $redis = new \App\Libraries\RedisService();
+        $redis->setPairingCode((string)$data_num, (string)$auth_data['session_uuid'], 300);
 
-	public function register(){
-		$dated = date('Y-m-d H:i:s');
-		$mod_android = new ModAndroid();
+        return view('auth/landing', $params);
+    }
 
-		if ($this->request->getPost()){
-			$u_type = $this->request->getVar('var_auth_type');
-			$u_code = $this->request->getVar('var_auth_code');
-			$u_dev_id = $this->request->getVar('var_dev_uuid');
+    public function login(){
+        return redirect()->to('/');
+    }
 
-			$auth_data_tested = [
-				'checked_at'        => $dated,
-				'checked_type'      => $u_type,
-				'checked_auth_code' => $u_code,
-				'checked_by'        => $u_dev_id,
-			];
+    public function register(){
+        $dated = date('Y-m-d H:i:s');
+        $mod_android = new ModAndroid();
 
-			$auth_data_test = ['pairing_code' => $u_code];
-			$is_code_present = $mod_android->android_test_auth_codes($auth_data_test);
-			if (empty($is_code_present)){
-				$auth_data_tested['checked_is_valid']  = "invalid";
-				$auth_data_tested['checked_auth_code_id']  = "invalid";
-				$mod_android->android_register_test($auth_data_tested);
+        if ($this->request->getPost()){
+            $u_type = $this->request->getVar('var_auth_type');
+            $u_code = $this->request->getVar('var_auth_code');
+            $u_dev_id = $this->request->getVar('var_dev_uuid');
 
-				return $this->respond([
-					'auth_status' => "False",
-					'auth_type' => $u_type,
-					'auth_auth_code' => $u_code,
-					'auth_auth_code_id' => "invalid",
-					'auth_message' => "incorrect code",
-					'auth_time' => $dated
-				]);
-			}else{
-				$auth_data_tested['checked_is_valid']  = "valid";
-				$auth_data_tested['checked_auth_code_id']  = $is_code_present[0]->auth_id;
-				$mod_android->android_register_test($auth_data_tested);
+            $auth_data_tested = [
+                'checked_at'        => $dated,
+                'checked_type'      => $u_type,
+                'checked_auth_code' => $u_code,
+                'checked_by'        => $u_dev_id,
+            ];
 
-				return $this->respond([
-					'auth_status' => "True",
-					'auth_type' => $u_type,
-					'auth_auth_code' => $u_code,
-					'auth_auth_code_id' => $is_code_present[0]->auth_id,
-					'auth_message' => "correct code",
-					'auth_time' => $dated
-				]);
-			}
-		}else{
-			return $this->respond([
-				'auth_status' => "False",
-				'auth_type' => "False",
-				'auth_auth_code' => "False",
-				'auth_message' => "unknown error",
-				'auth_auth_code_id' => "False",
-				'auth_time' => $dated
-			]);
-		}
-	}
+            $auth_data_test = ['pairing_code' => $u_code];
+            $is_code_present = $mod_android->android_test_auth_codes($auth_data_test);
+            if (empty($is_code_present)){
+                $auth_data_tested['checked_is_valid']  = "invalid";
+                $auth_data_tested['checked_auth_code_id']  = "invalid";
+                $mod_android->android_register_test($auth_data_tested);
 
-	public function user_logout(){
-		$session = session();
-		$session->destroy();
-		return redirect()->to('/auth/login');
-	}
+                return $this->respond([
+                    'auth_status' => "False",
+                    'auth_type' => $u_type,
+                    'auth_auth_code' => $u_code,
+                    'auth_auth_code_id' => "invalid",
+                    'auth_message' => "incorrect code",
+                    'auth_time' => $dated
+                ]);
+            }else{
+                $auth_data_tested['checked_is_valid']  = "valid";
+                $auth_data_tested['checked_auth_code_id']  = $is_code_present[0]->auth_id;
+                $mod_android->android_register_test($auth_data_tested);
+
+                return $this->respond([
+                    'auth_status' => "True",
+                    'auth_type' => $u_type,
+                    'auth_auth_code' => $u_code,
+                    'auth_auth_code_id' => $is_code_present[0]->auth_id,
+                    'auth_message' => "correct code",
+                    'auth_time' => $dated
+                ]);
+            }
+        }else{
+            return $this->respond([
+                'auth_status' => "False",
+                'auth_type' => "False",
+                'auth_auth_code' => "False",
+                'auth_message' => "unknown error",
+                'auth_auth_code_id' => "False",
+                'auth_time' => $dated
+            ]);
+        }
+    }
+
+    public function user_logout(){
+        $session = session();
+        $session->destroy();
+        return redirect()->to('/');
+    }
 }

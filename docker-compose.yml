@@ -1,9 +1,7 @@
 services:
-  mysql:
+  p2p-db:
     image: mysql:8.4
-    container_name: shared-mysql
-    ports:
-      - "3306:3306"
+    container_name: p2p-db
     environment:
       MYSQL_ROOT_PASSWORD: ${DB_PASSWORD:-root_password}
       MYSQL_DATABASE: db_p2p_copier
@@ -19,32 +17,24 @@ services:
     networks:
       - shared-network
 
-  p2p-copier:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    image: p2p-copier-webapp:latest
-    container_name: p2p-copier-webapp
-    ports:
-      - "80:80"
+  p2p-cache:
+    image: redis:7-alpine
+    container_name: p2p-cache
+    command: redis-server --appendonly yes --maxmemory 128mb --maxmemory-policy allkeys-lru
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
     volumes:
-      - .:/var/www/html
-      - /var/www/html/vendor
-    depends_on:
-      mysql:
-        condition: service_healthy
-      minio:
-        condition: service_started
+      - redis-data:/data
     networks:
       - shared-network
 
-  minio:
-    image: cgr.dev/chainguard/minio:latest
-    container_name: shared-minio
+  p2p-storage:
+    image: minio/minio:latest
+    container_name: p2p-storage
     command: server /data --console-address ":9001"
-    ports:
-      - "9000:9000"
-      - "9001:9001"
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minio_admin}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minio_secure_password}
@@ -53,11 +43,60 @@ services:
     networks:
       - shared-network
 
+  p2p-webapp:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: p2p-copier-webapp:latest
+    container_name: p2p-webapp
+    volumes:
+      - .:/var/www/html
+      - /var/www/html/vendor
+    depends_on:
+      p2p-db:
+        condition: service_healthy
+      p2p-cache:
+        condition: service_healthy
+      p2p-storage:
+        condition: service_started
+    networks:
+      - shared-network
+
+  p2p-monitor:
+    image: amir20/dozzle:latest
+    container_name: p2p-monitor
+    environment:
+      DOZZLE_BASE: /logs
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - shared-network
+
+  p2p-gateway:
+    image: caddy:2.8-alpine
+    container_name: p2p-gateway
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - .:/var/www/html:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - p2p-webapp
+      - p2p-monitor
+      - p2p-storage
+    networks:
+      - shared-network
+
 volumes:
   mysql-data:
   minio-data:
+  redis-data:
+  caddy-data:
+  caddy-config:
 
 networks:
   shared-network:
     name: hosts-shared-network
-

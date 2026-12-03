@@ -1,0 +1,40 @@
+{
+    admin off
+}
+
+:80 {
+    root * /var/www/html/public
+
+    # 1. Dozzle Container Log & Resource Monitor
+    handle /logs* {
+        reverse_proxy p2p-monitor:8080
+    }
+
+    # 2. MinIO S3 Storage API Proxy
+    handle /s3/* {
+        uri strip_prefix /s3
+        reverse_proxy p2p-storage:9000
+    }
+
+    # 3. MinIO Web Admin Console
+    handle_path /minio-console* {
+        reverse_proxy p2p-storage:9001
+    }
+
+    # 4. Global static file serving
+    file_server {
+        index index.php
+    }
+
+    # 5. Dynamic CodeIgniter 4 routing via PHP-FPM FastCGI
+    php_fastcgi p2p-webapp:9000 {
+        # Enable unbuffered streaming for Server-Sent Events (SSE)
+        flush_interval -1
+    }
+
+    # 6. HTTP Response Compression (exclude SSE stream so real-time events flush immediately)
+    @compressible {
+        not path /api/v1/events/stream
+    }
+    encode @compressible zstd gzip
+}

@@ -25,7 +25,7 @@ Inspect the `migrations` table in MySQL to reconcile batch state:
 ```sql
 SELECT * FROM migrations ORDER BY version DESC;
 ```
-If a table was partially created during an aborted script, drop the incomplete table manually via phpMyAdmin or MySQL CLI, then re-run:
+If a table was partially created during an aborted script, drop the incomplete table manually via the MySQL CLI (`docker compose exec p2p-db mysql -u root -p`), then re-run:
 ```bash
 php spark migrate --all
 ```
@@ -34,7 +34,7 @@ php spark migrate --all
 
 ## 3. Docker Volume Out-of-Sync
 
-**Symptom**: Newly added PHP files in `app/` are not recognized inside the running Apache container.
+**Symptom**: Newly added PHP files in `app/` are not recognized inside the running PHP-FPM container.
 
 **Remediation**:
 Restart the webapp container:

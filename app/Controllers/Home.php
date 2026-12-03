@@ -6,8 +6,10 @@ use App\Models\ModUpload;
 use App\Models\ModVisitors;
 use CodeIgniter\API\ResponseTrait;
 
-use function PHPUnit\Framework\isEmpty;
-
+/**
+ * Serves the authenticated browser dashboard (recent files/texts) and handles
+ * landing-page AJAX pairing verification against tbl_paired_sessions.
+ */
 class Home extends BaseController
 {
     use ResponseTrait;

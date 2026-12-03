@@ -5,8 +5,13 @@ namespace App\Controllers;
 use App\Libraries\StorageService;
 use App\Models\ModDevice;
 use App\Models\ModUpload;
+use App\Models\ModVisitors;
 use CodeIgniter\API\ResponseTrait;
 
+/**
+ * Handles browser and mobile file uploads, quota/size validation,
+ * MinIO/S3 persistence, metadata registration, and SSE reload broadcasts.
+ */
 class Upload extends BaseController
 {
     use ResponseTrait;
@@ -87,6 +92,7 @@ class Upload extends BaseController
                 'up_file_session_id' => $this->session->get('sess_id'),
                 'up_file_dev_id' => $this->session->get('phone_id'),
                 'up_file_Name' => $diskName,
+                'up_file_Sys_Name' => $diskName,
                 'up_file_Orig_Name' => $originalName,
                 'up_file_Type' => $uploaded_File->getClientMimeType(),
                 'up_file_Extension' => $extension,
@@ -106,6 +112,9 @@ class Upload extends BaseController
             $pushed = $mod_upload->file_register_uploaded($uploaded_file_info);
 
             if ($pushed) {
+                // Broadcast real-time reload event via Redis Pub/Sub
+                (new \App\Libraries\RedisService())->publishEvent((string)$uploaded_file_info['up_file_session_id'], 'reload');
+
                 return $this->respond([
                     'status' => 1,
                     'time' => $dated,
@@ -116,8 +125,8 @@ class Upload extends BaseController
                 ]);
             }
             else {
-                // Clean up uploaded file if database insert failed
-                @unlink($upload_path . '/' . $diskName);
+                // Clean up uploaded file from storage if database insert failed
+                $storage->delete("active/{$diskName}");
                 return $this->respond([
                     'status' => 0,
                     'time' => $dated,
@@ -183,6 +192,7 @@ class Upload extends BaseController
                     'up_file_session_id' => $file_sess_id,
                     'up_file_dev_id' => $file_dev_id,
                     'up_file_Name' => $diskName,
+                    'up_file_Sys_Name' => $diskName,
                     'up_file_Orig_Name' => $originalName,
                     'up_file_Type' => $uploaded_File->getClientMimeType(),
                     'up_file_Extension' => $extension,
@@ -195,6 +205,9 @@ class Upload extends BaseController
                 $pushed = $mod_upload->file_register_uploaded($data);
 
                 if ($pushed) {
+                    // Broadcast real-time reload event via Redis Pub/Sub
+                    (new \App\Libraries\RedisService())->publishEvent((string)$file_sess_id, 'reload');
+
                     return $this->respond([
                         'status' => 1,
                         'time' => $dated,

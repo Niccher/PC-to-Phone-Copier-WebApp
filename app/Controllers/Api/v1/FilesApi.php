@@ -6,6 +6,10 @@ use App\Libraries\StorageService;
 use App\Models\ModUpload;
 use App\Models\ModVisitors;
 
+/**
+ * REST API v1 file controller for Android clients: unified feed, listing,
+ * quota-checked uploads, streamed downloads, and session-scoped deletions.
+ */
 class FilesApi extends ApiController
 {
     public function list()
@@ -113,6 +117,7 @@ class FilesApi extends ApiController
     public function download($id = null)
     {
         $mod_upload = new ModUpload();
+        $mod_visitors = new ModVisitors();
         $json = $this->request->getJSON(true) ?: $this->request->getPost();
         $file_uuid = $id ?: ($json['var_file_id'] ?? $json['file_uuid'] ?? $this->request->getVar('file_uuid'));
 
@@ -120,12 +125,24 @@ class FilesApi extends ApiController
             return $this->respondError('File ID required for download', 400);
         }
 
-        $found = $mod_upload->file_get_uploaded_files_by_uuid($file_uuid);
+        $sess_id = $json['var_sess_id'] ?? $json['session_id'] ?? $this->request->getVar('var_sess_id') ?? $this->request->getVar('var_auth_code_id') ?? session()->get('sess_id') ?? $this->request->getHeaderLine('X-Session-ID');
+        if (!empty($sess_id) && is_numeric($sess_id)) {
+            $sess = $mod_visitors->auth_codes_get_phone_by_auth_code_id($sess_id);
+            if (!empty($sess)) {
+                $sess_id = $sess[0]->auth_codes_uuid;
+            }
+        }
+
+        $found = $mod_upload->file_get_uploaded_by_file_uuid($file_uuid);
         if (empty($found)) {
             return $this->respondError('File not found', 404);
         }
 
-        $fileName = $found[0]->up_file_Sys_Name ?? $found[0]->up_file_Name;
+        if (empty($sess_id) || $found[0]->up_file_session_id !== $sess_id) {
+            return $this->respondError('Unauthorized: You do not have permission to download this file', 403);
+        }
+
+        $fileName = basename($found[0]->up_file_Sys_Name ?? $found[0]->up_file_Name);
         $origName = $found[0]->up_file_Orig_Name ?? $fileName;
 
         $storage = StorageService::getInstance();
@@ -142,9 +159,10 @@ class FilesApi extends ApiController
         }
 
         if (is_resource($fileData['stream'])) {
-            $content = stream_get_contents($fileData['stream']);
+            $this->response->sendHeaders();
+            fpassthru($fileData['stream']);
             fclose($fileData['stream']);
-            return $this->response->download(basename($origName), $content);
+            exit;
         }
 
         return $this->response->download(basename($origName), (string) $fileData['stream']);
@@ -174,12 +192,23 @@ class FilesApi extends ApiController
             return $this->respondError('No valid file provided for upload', 400);
         }
 
+        $file_size = $file->getSize();
+        $max_file_size = 50 * 1024 * 1024; // 50MB
+        if ($file_size <= 0 || $file_size > $max_file_size) {
+            return $this->respondError('File size must be between 1 byte and 50MB', 400);
+        }
+
+        $resolved_session = $session_id ?: 'general';
+        $max_quota = 500 * 1024 * 1024; // 500MB
+        if (($mod_upload->get_session_storage_used($resolved_session) + $file_size) > $max_quota) {
+            return $this->respondError('Storage quota exceeded (500MB max). Empty your trash.', 413);
+        }
+
         $original_name = $file->getClientName();
         $extension = strtolower($file->getClientExtension());
         $uuid = random_string('alnum', 16);
         $diskName = $uuid . '.' . $extension;
         $file_type = $file->getClientMimeType();
-        $file_size = $file->getSize();
 
         $storage = StorageService::getInstance();
         $uploaded = $storage->upload("active/{$diskName}", $file->getTempName(), $file_type);
@@ -187,7 +216,7 @@ class FilesApi extends ApiController
         if ($uploaded) {
             $data = [
                 'up_file_uuid'       => $uuid,
-                'up_file_session_id' => $session_id ?: 'general',
+                'up_file_session_id' => $resolved_session,
                 'up_file_dev_id'     => $dev_id,
                 'up_file_Name'       => $diskName,
                 'up_file_Orig_Name'  => $original_name,
@@ -200,7 +229,14 @@ class FilesApi extends ApiController
                 'up_file_Created_at' => date('Y-m-d H:i:s'),
             ];
 
-            $mod_upload->file_register_uploaded($data);
+            $registered = $mod_upload->file_register_uploaded($data);
+            if (!$registered) {
+                $storage->delete("active/{$diskName}");
+                return $this->respondError('Database error while registering uploaded file', 500);
+            }
+
+            // Broadcast real-time reload event via Redis Pub/Sub
+            (new \App\Libraries\RedisService())->publishEvent((string)$resolved_session, 'reload');
 
             return $this->respond([
                 'success' => true,
@@ -244,7 +280,7 @@ class FilesApi extends ApiController
         }
 
         $fileRecord = $found[0];
-        if (!empty($sess_id) && $fileRecord->up_file_session_id !== 'general' && $fileRecord->up_file_session_id !== $sess_id) {
+        if (empty($sess_id) || $fileRecord->up_file_session_id !== $sess_id) {
             return $this->respondError('Unauthorized: You do not have permission to delete this file', 403);
         }
 
@@ -255,6 +291,10 @@ class FilesApi extends ApiController
             if ($diskName) {
                 StorageService::getInstance()->move("active/{$diskName}", "trash/{$diskName}");
             }
+            if (!empty($sess_id)) {
+                (new \App\Libraries\RedisService())->publishEvent((string)$sess_id, 'reload');
+            }
+
             return $this->respond([
                 'success' => true,
                 'status'  => '1',
@@ -294,6 +334,10 @@ class FilesApi extends ApiController
             }
         }
 
+        if (empty($sess_id)) {
+            return $this->respondError('Session ID is required for batch deletion', 403);
+        }
+
         $storage = StorageService::getInstance();
         $deleted_count = 0;
         foreach ($file_uuids as $uuid) {
@@ -304,7 +348,7 @@ class FilesApi extends ApiController
                     continue;
                 }
                 $fileRecord = $found[0];
-                if (!empty($sess_id) && $fileRecord->up_file_session_id !== 'general' && $fileRecord->up_file_session_id !== $sess_id) {
+                if ($fileRecord->up_file_session_id !== $sess_id) {
                     continue;
                 }
 
@@ -317,6 +361,10 @@ class FilesApi extends ApiController
                     }
                 }
             }
+        }
+
+        if ($deleted_count > 0 && !empty($sess_id)) {
+            (new \App\Libraries\RedisService())->publishEvent((string)$sess_id, 'reload');
         }
 
         return $this->respond([

@@ -6,9 +6,23 @@ use App\Libraries\StorageService;
 use App\Models\ModUpload;
 use CodeIgniter\API\ResponseTrait;
 
+/**
+ * Session-authenticated browser file management API (search, rename, tags,
+ * categories, descriptions, preview metadata, batch delete, and batch ZIP download).
+ */
 class FileManager extends BaseController
 {
     use ResponseTrait;
+
+    private function ownsFile(ModUpload $mod_upload, string $file_uuid): bool
+    {
+        $sess_id = $this->session->get('sess_id');
+        if (empty($sess_id)) {
+            return false;
+        }
+        $file = $mod_upload->file_get_uploaded_by_file_uuid($file_uuid);
+        return !empty($file) && isset($file[0]) && $file[0]->up_file_session_id === $sess_id;
+    }
 
     public function search() {
         $mod_upload = new ModUpload();
@@ -40,7 +54,15 @@ class FileManager extends BaseController
             ]);
         }
 
+        if (!$this->ownsFile($mod_upload, $file_uuid)) {
+            return $this->respond(['status' => 0, 'message' => 'Forbidden'], 403);
+        }
+
         $result = $mod_upload->rename_file($file_uuid, $new_name);
+
+        if ($result && session()->get('sess_id')) {
+            (new \App\Libraries\RedisService())->publishEvent((string)session()->get('sess_id'), 'reload');
+        }
 
         return $this->respond([
             'status' => $result ? 1 : 0,
@@ -59,6 +81,10 @@ class FileManager extends BaseController
                 'status' => 0,
                 'message' => 'File UUID and tag name are required'
             ]);
+        }
+
+        if (!$this->ownsFile($mod_upload, $file_uuid)) {
+            return $this->respond(['status' => 0, 'message' => 'Forbidden'], 403);
         }
 
         $result = $mod_upload->add_file_tag($file_uuid, $tag_name);
@@ -82,6 +108,10 @@ class FileManager extends BaseController
             ]);
         }
 
+        if (!$this->ownsFile($mod_upload, $file_uuid)) {
+            return $this->respond(['status' => 0, 'message' => 'Forbidden'], 403);
+        }
+
         $result = $mod_upload->remove_file_tag($file_uuid, $tag_name);
 
         return $this->respond([
@@ -101,6 +131,10 @@ class FileManager extends BaseController
                 'status' => 0,
                 'message' => 'File UUID is required'
             ]);
+        }
+
+        if (!$this->ownsFile($mod_upload, $file_uuid)) {
+            return $this->respond(['status' => 0, 'message' => 'Forbidden'], 403);
         }
 
         $result = $mod_upload->update_file_metadata($file_uuid, ['up_file_category' => $category]);
@@ -123,10 +157,13 @@ class FileManager extends BaseController
             ]);
         }
 
+        $sess_id = $this->session->get('sess_id');
         $storage = StorageService::getInstance();
+        $owned_uuids = [];
         foreach ($file_uuids as $uuid) {
             $file_data = $mod_upload->file_get_uploaded_by_file_uuid($uuid);
-            if (!empty($file_data) && isset($file_data[0])) {
+            if (!empty($file_data) && isset($file_data[0]) && $file_data[0]->up_file_session_id === $sess_id) {
+                $owned_uuids[] = $uuid;
                 $diskName = basename($file_data[0]->up_file_Sys_Name ?? $file_data[0]->up_file_Name ?? '');
                 if ($diskName) {
                     $storage->move("active/{$diskName}", "trash/{$diskName}");
@@ -134,12 +171,16 @@ class FileManager extends BaseController
             }
         }
 
-        $result = $mod_upload->batch_delete_files($file_uuids);
+        $result = !empty($owned_uuids) ? $mod_upload->batch_delete_files($owned_uuids) : false;
+
+        if ($result && $sess_id) {
+            (new \App\Libraries\RedisService())->publishEvent((string)$sess_id, 'reload');
+        }
 
         return $this->respond([
             'status' => $result ? 1 : 0,
             'message' => $result ? 'Files deleted successfully' : 'Failed to delete some files',
-            'deleted_count' => $result ? count($file_uuids) : 0
+            'deleted_count' => $result ? count($owned_uuids) : 0
         ]);
     }
 
@@ -158,7 +199,7 @@ class FileManager extends BaseController
 
         $success_count = 0;
         foreach ($file_uuids as $uuid) {
-            if ($mod_upload->add_file_tag($uuid, $tag_name)) {
+            if ($this->ownsFile($mod_upload, $uuid) && $mod_upload->add_file_tag($uuid, $tag_name)) {
                 $success_count++;
             }
         }
@@ -184,11 +225,14 @@ class FileManager extends BaseController
             ]);
         }
 
+        $sess_id = $this->session->get('sess_id');
         $file = $mod_upload->file_get_uploaded_by_file_uuid($file_uuid);
+        if (!empty($file) && $file[0]->up_file_session_id !== $sess_id) {
+            return $this->respond(['status' => 0, 'message' => 'Forbidden'], 403);
+        }
 
         if (empty($file)) {
             // Fallback: check the trash/deleted table
-            $sess_id = session()->get('sess_id');
             if ($sess_id) {
                 $deleted_file = $mod_upload->get_deleted_file_by_uuid($file_uuid, $sess_id);
                 if ($deleted_file) {
@@ -229,6 +273,10 @@ class FileManager extends BaseController
             ]);
         }
 
+        if (!$this->ownsFile($mod_upload, $file_uuid)) {
+            return $this->respond(['status' => 0, 'message' => 'Forbidden'], 403);
+        }
+
         $result = $mod_upload->update_file_description($file_uuid, $description);
 
         return $this->respond([
@@ -266,12 +314,13 @@ class FileManager extends BaseController
             return redirect()->back()->with('error', 'Could not create ZIP archive.');
         }
 
+        $sess_id = $this->session->get('sess_id');
         $storage = StorageService::getInstance();
         $filesAdded = 0;
         $usedNames = [];
         foreach ($file_uuids as $uuid) {
             $file_data = $mod_upload->file_get_uploaded_by_file_uuid($uuid);
-            if (!empty($file_data) && isset($file_data[0])) {
+            if (!empty($file_data) && isset($file_data[0]) && $file_data[0]->up_file_session_id === $sess_id) {
                 $file = $file_data[0];
                 $diskName = basename($file->up_file_Sys_Name ?? $file->up_file_Name ?? '');
                 $origName = basename($file->up_file_Orig_Name ?? $diskName);
@@ -306,8 +355,11 @@ class FileManager extends BaseController
             return redirect()->back()->with('error', 'None of the selected files could be found in storage.');
         }
 
-        $fileContent = file_get_contents($zipFile);
+        header('Content-Type: application/zip');
+        header('Content-Disposition: attachment; filename="P2P_Batch_Download.zip"');
+        header('Content-Length: ' . filesize($zipFile));
+        readfile($zipFile);
         @unlink($zipFile);
-        return $this->response->download('P2P_Batch_Download.zip', $fileContent);
+        exit;
     }
 }

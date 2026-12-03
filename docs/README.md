@@ -12,6 +12,7 @@ Welcome to the internal engineering documentation for **P2P Copier WebApp** (Cod
 | **Inspect MySQL schemas and storage layers** | [architecture/data-and-storage.md](architecture/data-and-storage.md) |
 | **Review deployment & container topology** | [architecture/deployment.md](architecture/deployment.md) |
 | **Review Threat Model & LAN security analysis** | [architecture/threat-model.md](architecture/threat-model.md) |
+| **Stack Evolution & Hobby Architecture Guide** | [architecture/stack-evolution.md](architecture/stack-evolution.md) |
 | **Inspect REST API v1 contract & payloads** | [api/contract.md](api/contract.md) |
 | **Inspect OpenAPI 3.0 YAML specification** | [api/openapi.yaml](api/openapi.yaml) |
 | **Work on CodeIgniter 4 backend** | [services/codeigniter.md](services/codeigniter.md) |

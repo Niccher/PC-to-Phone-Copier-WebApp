@@ -11,8 +11,9 @@ This document details inter-service network protocols, authentication handshakes
 | **Web Browser** | CI4 Server | HTTP / HTTPS (JSON & Multipart) | PHP Session Cookie (`session_auth`) | `http://localhost/` (Port 80) | Landing page, file uploads, text submissions, and deletions. |
 | **Web Browser** | CI4 Server | Server-Sent Events (SSE) | PHP Session Cookie (`session_auth`) | `http://localhost/api/v1/events/stream` | Real-time event stream alerting browser to new uploads or pairing events. |
 | **Android App** | CI4 Server | HTTP / JSON & Multipart | Device UUID (`device_auth`) | `http://10.0.2.2/` (Emulator)<br>`http://192.168.x.x/` (LAN) | Device registration, pairing, unified feed querying, and uploads. |
-| **CI4 Server** | MySQL 8.4 | MySQL TCP Protocol | Native MySQL Authentication | `mysql:3306` (Port 3306) | Relational query execution via PDO / MySQLi. |
-| **CI4 Server** | MinIO S3 | S3 REST API (AWS SDK) | Access / Secret Keys | `http://minio:9000` (Port 9000) | Distributed object storage for file uploads and stream retrieval. |
+| **CI4 Server** | MySQL 8.4 | MySQL TCP Protocol | Native MySQL Authentication | `p2p-db:3306` (Port 3306) | Relational query execution via PDO / MySQLi. |
+| **CI4 Server** | MinIO S3 | S3 REST API (AWS SDK) | Access / Secret Keys | `http://p2p-storage:9000` (Port 9000) | Distributed object storage for file uploads and stream retrieval. |
+| **CI4 Server** | Redis 7 | Redis Protocol (RESP) | None / Password | `p2p-cache:6379` (Port 6379) | In-memory 5-minute pairing code TTL and real-time SSE Pub/Sub channel. |
 
 ---
 

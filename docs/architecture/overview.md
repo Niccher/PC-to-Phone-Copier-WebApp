@@ -15,26 +15,29 @@ flowchart LR
         Android["Android Device / Emulator\n(Retrofit / ML Kit)"]
     end
 
-    subgraph Backend["Relay Server Tier (Port 80)"]
-        CI4["CodeIgniter 4 Application\n(PHP 8.3 + Apache)"]
-        WebUI["Web UI Controller\n(Home.php / Views)"]
-        API["REST API v1 Controllers\n(Api/v1/*)"]
-        SSE["Event Stream Controller\n(Api/Events::stream)"]
+    subgraph Gateway["Edge Proxy (:80 / :443)"]
+        Caddy["p2p-gateway\n(Caddy 2.8)"]
+    end
+
+    subgraph Backend["Relay Server Tier (hosts-shared-network)"]
+        CI4["p2p-webapp\n(PHP 8.3-FPM + OPcache)"]
+        Redis["p2p-cache\n(Redis 7 Pub/Sub & Cache)"]
+        Dozzle["p2p-monitor\n(Dozzle Logs /logs/)"]
     end
 
     subgraph Storage["Persistence Tier"]
-        DB[("MySQL 8.4 Database\n(Port 3306)")]
-        S3[("MinIO S3 Object Storage\n(Port 9000 API / 9001 Console)")]
+        DB[("p2p-db\n(MySQL 8.4 LTS)")]
+        S3[("p2p-storage\n(MinIO S3 /s3/)")]
     end
 
-    Browser -->|HTTP POST / GET| WebUI
-    Browser -->|EventSource SSE| SSE
-    Android -->|HTTP / JSON POST| API
-    WebUI --> CI4
-    API --> CI4
-    SSE --> CI4
-    CI4 -->|PDO SQL Queries| DB
-    CI4 -->|S3 AWS SDK Object Streaming| S3
+    Browser -->|HTTP / SSE| Caddy
+    Android -->|REST API v1| Caddy
+    Caddy -->|FastCGI| CI4
+    Caddy -->|Proxy| Dozzle
+    Caddy -->|Proxy| S3
+    CI4 <-->|Pub/Sub & TTL| Redis
+    CI4 -->|MySQLi / PDO| DB
+    CI4 -->|AWS S3 SDK| S3
 ```
 
 ---
@@ -43,10 +46,12 @@ flowchart LR
 
 | Container / Component | Repository / Folder | Runtime / Base Image | Published Port | Responsibility |
 |---|---|---|---|---|
-| `p2p-copier-webapp` | `.` (Root) | PHP 8.3 Apache (`Dockerfile`) | `80:80` | Serves browser UI, executes REST API endpoints, coordinates session pairing, and serves SSE updates. |
-| `shared-mysql` | Volume `mysql-data` | `mysql:8.4` | `3306:3306` | Relational storage for devices, paired sessions, uploaded files metadata, text entries, and audit logs. |
-| `shared-minio` | Volume `minio-data` | `minio/minio:latest` | `9000:9000`, `9001:9001` | High-performance distributed S3-compatible object storage for file payloads. |
-| `shared-minio-init` | External container | `minio/mc:latest` | N/A (One-off) | Bootstraps S3 bucket `p2p-copier-files` and configures anonymous read policies. |
+| `p2p-gateway` | `Caddyfile` | `caddy:2.8-alpine` | `80:80`, `443:443` | Edge reverse proxy, static file serving, FastCGI gateway, and route proxy for `/logs/`, `/s3/`, and `/minio-console/`. |
+| `p2p-webapp` | `.` (Root) | `php:8.3-fpm-alpine` (`Dockerfile`) | Internal `:9000` | Serves CodeIgniter 4 UI, REST API v1 endpoints, session pairing, and SSE updates. |
+| `p2p-db` | Volume `mysql-data` | `mysql:8.4` | Internal `:3306` | Relational storage for devices, paired sessions, uploaded file metadata, text entries, and audit logs. |
+| `p2p-cache` | Volume `redis-data` | `redis:7-alpine` | Internal `:6379` | Ephemeral pairing code TTLs, IP rate limiting, and real-time SSE Pub/Sub broadcasting. |
+| `p2p-storage` | Volume `minio-data` | `minio/minio:latest` | Internal `:9000`, `:9001` | S3-compatible object storage for active and trashed file payloads. |
+| `p2p-monitor` | Docker Socket (RO) | `amir20/dozzle:latest` | Internal `:8080` | Real-time container log viewer proxied at `/logs/`. |
 | `P2P_Copier_App` | Sibling repo (`P2P_Copier_App`) | Android SDK 24–35 (JVM 11) | N/A (Client) | Mobile client providing on-device ML Kit OCR, ZXing QR scanning, biometrics, and file/text transfers. |
 
 ---

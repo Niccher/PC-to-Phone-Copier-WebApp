@@ -5,6 +5,10 @@ namespace App\Controllers\Api\v1;
 use App\Models\ModText;
 use App\Models\ModVisitors;
 
+/**
+ * REST API v1 text/OCR/QR controller for Android clients: listing, creation,
+ * session-scoped soft deletion, and Redis SSE reload broadcasts.
+ */
 class TextsApi extends ApiController
 {
     public function list()
@@ -68,6 +72,11 @@ class TextsApi extends ApiController
 
         $mod_text->text_save($data);
 
+        // Broadcast real-time reload event via Redis Pub/Sub
+        if (!empty($session_id)) {
+            (new \App\Libraries\RedisService())->publishEvent((string)$session_id, 'reload');
+        }
+
         return $this->respondSuccess($data, 'Text saved successfully', 201);
     }
 
@@ -96,13 +105,18 @@ class TextsApi extends ApiController
         }
 
         $textRecord = $found[0];
-        if (!empty($sess_id) && $textRecord->text_session_id !== 'general' && $textRecord->text_session_id !== $sess_id) {
+        if (empty($sess_id) || $textRecord->text_session_id !== $sess_id) {
             return $this->respondError('Unauthorized: You do not have permission to delete this text', 403);
         }
 
         $deleted = $mod_text->text_to_delete($text_uuid);
 
         if ($deleted) {
+            // Broadcast real-time reload event via Redis Pub/Sub
+            if (!empty($sess_id)) {
+                (new \App\Libraries\RedisService())->publishEvent((string)$sess_id, 'reload');
+            }
+
             return $this->respond([
                 'success' => true,
                 'status'  => '1',

@@ -50,6 +50,7 @@ $routes->group('home', ['filter' => 'session_auth'], function ($routes) {
 $routes->group('api/v1', function ($routes) {
     // Public Auth & Pairing Verification
     $routes->add('auth/check', 'Home::home_ajax_code_check');
+    $routes->post('auth/reactivate', 'Api\v1\AuthApi::reactivate');
 
     // Device Management & Pairing (device_auth filter handles exemptions internally)
     $routes->group('', ['filter' => 'device_auth'], function ($routes) {
@@ -60,7 +61,6 @@ $routes->group('api/v1', function ($routes) {
         $routes->post('device/metrics', 'Api\v1\DeviceApi::metrics');
         $routes->get('device/sessions', 'Api\v1\AuthApi::sessions');
         $routes->post('auth/pair', 'Api\v1\AuthApi::pair');
-        $routes->post('auth/reactivate', 'Api\v1\AuthApi::reactivate');
         $routes->post('auth/session-status', 'Api\v1\AuthApi::sessionStatus');
 
         $routes->get('analytics/summary', 'Api\v1\AnalyticsApi::summary');
@@ -99,6 +99,7 @@ $routes->group('api/v1', function ($routes) {
         $routes->post('files/update-category', 'FileManager::update_category');
         $routes->post('files/update-description', 'FileManager::update_description');
         $routes->post('files/batch-add-tag', 'FileManager::batch_add_tag');
+        $routes->post('files/web-batch-delete', 'FileManager::batch_delete');
         $routes->post('files/batch-download', 'FileManager::batch_download');
         $routes->get('files/preview/(:segment)', 'FileManager::get_file_details/$1');
 
@@ -122,6 +123,8 @@ $routes->group('saved', ['filter' => 'session_auth'], function ($routes) {
     $routes->add('view/(:any)', 'Download::browser_file_view/$1');
     $routes->add('delete/(:any)', 'Download::browser_file_delete/$1');
 });
+
+$routes->get('text/view/(:segment)', 'Utils\TypeText::public_view/$1');
 
 if (ENVIRONMENT !== 'production') {
     $routes->get('debug/info', 'Debug::info');

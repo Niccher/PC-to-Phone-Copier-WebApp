@@ -4,6 +4,10 @@ namespace App\Models;
 
 use CodeIgniter\Model;
 
+/**
+ * Data access model for active and trashed file metadata (tbl_files, tbl_files_trash),
+ * quota accounting, search, tagging, and transactional soft-delete/restore.
+ */
 class ModUpload extends Model
 {
     protected $table = 'tbl_files';
@@ -12,13 +16,20 @@ class ModUpload extends Model
     public function file_make_uploaded_files($file_info)
     {
         $data = [
-            'uuid'          => $file_info['up_file_uuid'] ?? $file_info['uuid'] ?? null,
-            'session_id'    => $file_info['up_file_session_id'] ?? $file_info['session_id'] ?? null,
-            'original_name' => $file_info['up_file_Orig_Name'] ?? $file_info['original_name'] ?? null,
-            'system_name'   => $file_info['up_file_Sys_Name'] ?? $file_info['system_name'] ?? null,
-            'file_type'     => $file_info['up_file_Type'] ?? $file_info['file_type'] ?? null,
-            'file_size'     => $file_info['up_file_Size'] ?? $file_info['file_size'] ?? 0,
-            'created_at'    => $file_info['up_file_Created_at'] ?? $file_info['created_at'] ?? date('Y-m-d H:i:s'),
+            'uuid'              => $file_info['up_file_uuid'] ?? $file_info['uuid'] ?? null,
+            'session_id'        => $file_info['up_file_session_id'] ?? $file_info['session_id'] ?? null,
+            'original_name'     => $file_info['up_file_Orig_Name'] ?? $file_info['original_name'] ?? null,
+            'system_name'       => $file_info['up_file_Sys_Name'] ?? $file_info['system_name'] ?? $file_info['up_file_Name'] ?? null,
+            'file_type'         => $file_info['up_file_Type'] ?? $file_info['file_type'] ?? 'application/octet-stream',
+            'file_size'         => $file_info['up_file_Size'] ?? $file_info['file_size'] ?? 0,
+            'created_at'        => $file_info['up_file_Created_at'] ?? $file_info['created_at'] ?? date('Y-m-d H:i:s'),
+            'thumbnail_path'    => $file_info['up_file_thumbnail'] ?? $file_info['thumbnail_path'] ?? null,
+            'category'          => $file_info['up_file_category'] ?? $file_info['category'] ?? null,
+            'preview_available' => (int)($file_info['up_file_preview_available'] ?? $file_info['preview_available'] ?? 0),
+            'width'             => $file_info['up_file_width'] ?? $file_info['width'] ?? null,
+            'height'            => $file_info['up_file_height'] ?? $file_info['height'] ?? null,
+            'expiration_policy' => (int)($file_info['up_file_expiration_policy'] ?? $file_info['expiration_policy'] ?? 0),
+            'expires_at'        => $file_info['up_file_expires_at'] ?? $file_info['expires_at'] ?? null,
         ];
         return $this->db->table('tbl_files')->insert($data);
     }
@@ -90,9 +101,20 @@ class ModUpload extends Model
         $get_info = $builder->where('uuid', $uuid)->get()->getRowArray();
         if (!$get_info) return false;
 
+        unset($get_info['id']);
         $get_info['deleted_at'] = date('Y-m-d H:i:s');
+
+        $this->db->transBegin();
+        $this->db->table('tbl_files_trash')->insert($get_info);
         $this->db->table('tbl_files')->where('uuid', $uuid)->delete();
-        return $this->db->table('tbl_files_trash')->ignore(true)->insert($get_info);
+
+        if ($this->db->transStatus() === false) {
+            $this->db->transRollback();
+            return false;
+        }
+
+        $this->db->transCommit();
+        return true;
     }
 
     public function file_to_delete($phone_file_uuid, $phone_file_name = null)
@@ -247,12 +269,7 @@ class ModUpload extends Model
         $builder = $this->db->table('tbl_files');
         $builder->select('*, uuid as up_file_uuid, session_id as up_file_session_id, original_name as up_file_Orig_Name, system_name as up_file_Sys_Name, file_type as up_file_Type, file_size as up_file_Size, created_at as up_file_Created_at, thumbnail_path as up_file_thumbnail, tags as up_file_tags, category as up_file_category, description as up_file_description');
 
-        if ($sess_id !== 'general') {
-            $builder->groupStart()
-                ->where('session_id', $sess_id)
-                ->orWhere('session_id', 'general')
-                ->groupEnd();
-        }
+        $builder->where('session_id', $sess_id);
 
         if (!empty($search_term)) {
             $builder->groupStart()

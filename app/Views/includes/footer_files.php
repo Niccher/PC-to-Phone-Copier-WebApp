@@ -793,7 +793,7 @@
 
     function batchDeleteFiles(fileUuids) {
         $.ajax({
-            url: '<?php echo base_url("api/v1/files/batch-delete"); ?>',
+            url: '<?php echo base_url("api/v1/files/web-batch-delete"); ?>',
             type: 'POST',
             data: { file_uuids: fileUuids },
             success: function (response) {
