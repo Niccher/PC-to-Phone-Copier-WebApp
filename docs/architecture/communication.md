@@ -60,21 +60,24 @@ sequenceDiagram
     participant App as Android Client
     participant Server as CI4 WebApp
     participant DB as MySQL 8.4
-    participant Disk as Local Storage
+    participant S3 as MinIO S3 (p2p-storage)
+    participant Redis as Redis 7 (p2p-cache)
     participant Browser as Desktop Browser
 
     Note over App,Server: Android Uploads File or OCR Text
     alt File Upload
-        App->>Server: POST /api/v1/files/upload (MultipartFormData + dev_uuid + session_uuid)
-        Server->>Disk: Store file in writable/uploads/
-        Server->>DB: INSERT into tbl_files (uuid, filename, size, session_id)
-        Server--)Browser: SSE Event "content_updated"
-        Server-->>App: Return 200 OK {status: "success", file_uuid}
+        App->>Server: POST /api/v1/files (MultipartFormData + X-Device-UUID + session_id)
+        Server->>S3: Stream binary payload to p2p-copier-files bucket
+        Server->>DB: INSERT metadata into tbl_files
+        Server->>Redis: PUBLISH content_updated event
+        Redis--)Browser: SSE Event "content_updated" (/api/v1/events/stream)
+        Server-->>App: Return 200 OK {success: true, data: {...}}
     else Text / OCR Upload
-        App->>Server: POST /api/v1/texts {content, source: "OCR", session_uuid}
-        Server->>DB: INSERT into tbl_texts (uuid, content, source, session_id)
-        Server--)Browser: SSE Event "content_updated"
-        Server-->>App: Return 200 OK {status: "success", text_uuid}
+        App->>Server: POST /api/v1/texts {content, source: "OCR", session_id}
+        Server->>DB: INSERT into tbl_texts
+        Server->>Redis: PUBLISH content_updated event
+        Redis--)Browser: SSE Event "content_updated" (/api/v1/events/stream)
+        Server-->>App: Return 200 OK {success: true, data: {...}}
     end
 
     Note over App,Server: Unified History Retrieval

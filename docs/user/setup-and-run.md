@@ -10,8 +10,8 @@ Docker Compose provides a zero-dependency Option A stack containing Caddy 2.8, P
 
 ### Step 1: Clone Repository
 ```bash
-git clone https://github.com/niccher/P2P_Copier_WebApp.git
-cd "P2P Copier WebApp"
+git clone https://github.com/Niccher/PC-to-Phone-Copier-WebApp.git
+cd PC-to-Phone-Copier-WebApp
 ```
 
 ### Step 2: Configure Environment

@@ -1,73 +1,32 @@
-# Continuous Integration & Automation Pipelines
+# Quality Verification & Local Automation
 
-This document details the automated Continuous Integration (CI) workflows, documentation linters, and testing suites configured for the **P2P Copier WebApp**.
-
----
-
-## 1. CI Workflow Inventory
-
-The repository uses GitHub Actions located in `.github/workflows/`:
-
-| Workflow File | Trigger Events | Purpose | Execution Environment |
-|---|---|---|---|
-| `.github/workflows/docs-verify.yml` | Push & PR (`main`, `master`) touching `README.md`, `docs/**` | Documentation quality linter (line counts, link integrity, Mermaid syntax, secret detection) | `ubuntu-latest` (Python 3.12) |
+This repository is maintained as a clean, standard Git repository without `.github/` workflows or Dependabot configs. All verification checks run locally before pushing to `dev` and opening a Merge Request into `main`.
 
 ---
 
-## 2. Documentation Quality Linter (`docs-verify.yml`)
+## 1. Local Verification Checks
 
-The documentation verification workflow validates that all engineering and user documents adhere to the `project-docs` v3.1 specification:
-
-```yaml
-name: Verify Documentation Quality
-
-on:
-  push:
-    branches: [ main, master ]
-    paths:
-      - 'README.md'
-      - 'docs/**'
-  pull_request:
-    paths:
-      - 'README.md'
-      - 'docs/**'
-
-jobs:
-  lint-docs:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout Repository
-        uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-
-      - name: Run project-docs Quality Linter
-        run: |
-          python3 scripts/lint-docs.py .
-```
-
-### Checks Executed:
-1. **README Length Check**: Enforces root `README.md` is strictly user-focused and $\le 150$ lines.
-2. **Code Leak Prevention**: Flags any controller generation, database migration, or code editing instructions inside `README.md`.
-3. **Markdown Link Integrity**: Verifies all internal relative links resolve to existing markdown files without broken targets.
-4. **Mermaid Block Syntax**: Ensures all Mermaid diagram fences are properly formed and balanced.
-5. **Secret Leakage Detection**: Scans for accidental inclusion of private keys, service account JSONs, hardcoded credentials, or JWT tokens.
+| Check | Command | Purpose |
+|---|---|---|
+| **Documentation Linter** | `python3 scripts/lint-docs.py .` | Validates README length ($\le 150$ lines), broken links, Mermaid blocks, and secret leakage |
+| **PHP Syntax Lint** | `find app -name "*.php" -exec php -l {} +` | Verifies zero PHP syntax errors across controllers, models, and configs |
+| **Unit Tests (PHPUnit)** | `vendor/bin/phpunit` | Runs automated PHPUnit test suites |
+| **Live API Smoke Test** | `bash scripts/smoke-test.sh http://127.0.0.1` | Verifies `/api/v1/ping`, `/api/v1/version`, auth guards, and device registration against a running stack |
 
 ---
 
-## 3. Running Verification Locally
-
-Before pushing code or opening a Pull Request, engineers can run the linter locally:
+## 2. Pre-Push Checklist (Before Pushing to `dev`)
 
 ```bash
+# 1. Lint documentation
 python3 scripts/lint-docs.py .
-```
 
-To run PHPUnit test suites:
+# 2. Check PHP syntax
+find app -name "*.php" -exec php -l {} +
 
-```bash
+# 3. Run PHPUnit tests
 vendor/bin/phpunit
+
+# 4. (When Docker stack is running) Run live API smoke tests
+bash scripts/smoke-test.sh http://127.0.0.1
 ```

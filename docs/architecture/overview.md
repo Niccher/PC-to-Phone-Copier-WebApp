@@ -73,7 +73,7 @@ flowchart TD
     subgraph ProtectedCore["Protected Application Core"]
         FilesService["File Upload & Stream Management"]
         TextsService["Text & OCR Sync Engine"]
-        StorageEngine["MySQL Storage & Uploads Disk"]
+        StorageEngine["MySQL 8.4 + MinIO S3 + Redis 7"]
     end
 
     BrowserUI -->|Session Cookie| SessionFilter
@@ -85,7 +85,7 @@ flowchart TD
 
 1. **Browser Trust Boundary (`session_auth`)**:
    - The desktop browser navigates to `/`, which issues a secure PHP session.
-   - Access to `/home`, `/api/events/stream`, and `/saved/*` requires an active session cookie.
+   - Access to `/home`, `/api/v1/events/stream`, and `/saved/*` requires an active session cookie.
 2. **Android Trust Boundary (`device_auth`)**:
    - The mobile client registers its hardware fingerprint via `/api/v1/device/register` to acquire a `dev_uuid`.
    - Requests to `/api/v1/*` must submit valid device identity and active pairing tokens verified against `tbl_paired_sessions`.

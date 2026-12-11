@@ -1,26 +1,35 @@
-# Contributing Guidelines
+# Contributing to P2P Copier WebApp
 
-First off, thank you for considering contributing to this project!
+Thank you for checking out **P2P Copier WebApp**! This is an open-source **hobby project** currently **Work in Progress (WIP)**, engineered with a scalable containerized stack (Caddy, PHP 8.3-FPM, MySQL 8.4, Redis 7, MinIO S3). Fellow coders of all experience levels are very welcome to jump in, fix bugs, improve docs, or propose features.
 
-## How can I contribute?
+## Branching Model
 
-### Reporting Bugs
-- Ensure the bug was not already reported by searching on GitHub under Issues.
-- If you're unable to find an open issue addressing the problem, open a new one. Be sure to include a title and clear description, as much relevant information as possible, and a code sample or an executable test case demonstrating the expected behavior that is not occurring.
+This repository uses a two-branch workflow:
+- **`main`**: Stable, production-ready releases only.
+- **`dev`**: Active integration and staging branch where all new work lands first.
 
-### Suggesting Enhancements
-- Open a new issue with a clear title and description of the suggested enhancement.
-- Provide step-by-step instructions on how the enhancement should work.
+All Pull Requests / Merge Requests should target **`dev`** (never `main` directly). Once changes are verified on `dev`, a maintainer opens a Merge Request from `dev` into `main`.
 
-### Pull Requests
-1. Fork the repo and create your branch from `main` or `master`.
-2. If you've added code that should be tested, add tests.
-3. If you've changed APIs, update the documentation.
-4. Ensure the test suite passes.
-5. Make sure your code lints (check the `.editorconfig`).
-6. Issue that pull request!
+## How to Contribute
 
-## Code Style
+### Reporting Bugs & Suggesting Features
+- Search existing issues first to avoid duplicates.
+- Include clear steps to reproduce, expected vs. actual behavior, and environment details (OS, Docker version, browser).
 
-- Please adhere to the rules defined in the `.editorconfig` file.
-- We follow standard PHP coding conventions (PSR-12).
+### Submitting a Pull Request
+1. Fork the repository and branch off **`dev`**:
+   ```bash
+   git checkout dev
+   git checkout -b feature/my-improvement
+   ```
+2. Follow PSR-12 coding standards and `.editorconfig` rules.
+3. If you change API routes, payloads, or schemas, update `docs/api/contract.md` and `docs/architecture/data-and-storage.md`.
+4. Verify your changes locally:
+   ```bash
+   python3 scripts/lint-docs.py .
+   vendor/bin/phpunit
+   ```
+5. Commit using clear, imperative messages (e.g., `feat(api): add pagination to uploaded feed`).
+6. Push your branch and open a Pull Request targeting **`dev`**.
+
+See [docs/engineering/contributing.md](docs/engineering/contributing.md) for full engineering guidelines and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) for community standards.

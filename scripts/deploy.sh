@@ -207,7 +207,7 @@ log "Option A Container Stack launched in background."
 section "7. Waiting for MySQL Database Readiness (p2p-db)"
 max_attempts=30
 attempt=0
-until docker compose exec -T p2p-db mysqladmin ping -h localhost -u root -proot_password --silent >/dev/null 2>&1; do
+until docker compose exec -T p2p-db mysqladmin ping -h localhost -u root -p"${DB_PASS:-${DB_PASSWORD:-root_password}}" --silent >/dev/null 2>&1; do
     attempt=$((attempt + 1))
     if [ "$attempt" -ge "$max_attempts" ]; then
         err "MySQL failed to become healthy within 60 seconds."

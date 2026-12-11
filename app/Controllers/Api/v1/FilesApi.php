@@ -28,7 +28,7 @@ class FilesApi extends ApiController
         }
 
         if (empty($session_id)) {
-            $session_id = 'general';
+            return $this->respondError('Session ID or auth code ID is required', 400);
         }
 
         $files = $mod_upload->file_get_uploaded_files($session_id);
@@ -56,7 +56,7 @@ class FilesApi extends ApiController
         }
 
         if (empty($session_id)) {
-            $session_id = 'general';
+            return $this->respondError('Session ID or auth code ID is required', 400);
         }
 
         $rawFiles = $mod_upload->file_get_uploaded_files($session_id);
