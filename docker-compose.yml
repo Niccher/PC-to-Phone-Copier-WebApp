@@ -32,7 +32,7 @@ services:
       - shared-network
 
   p2p-storage:
-    image: minio/minio:latest
+    image: minio/minio:RELEASE.2024-06-13T22-53-53Z
     container_name: p2p-storage
     command: server /data --console-address ":9001"
     environment:
@@ -63,7 +63,7 @@ services:
       - shared-network
 
   p2p-monitor:
-    image: amir20/dozzle:latest
+    image: amir20/dozzle:v8.12.2
     container_name: p2p-monitor
     environment:
       DOZZLE_BASE: /logs
